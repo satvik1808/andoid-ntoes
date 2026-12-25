@@ -6,7 +6,13 @@ import android.os.Environment
 import android.util.Log
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -16,7 +22,23 @@ import java.io.IOException
 import kotlin.math.max
 import kotlin.math.min
 
+/** A note in the list. [title] is null when the app named the file itself. */
+data class NoteInfo(val name: String, val title: String?, val editedAt: Long)
+
 class NotesRepository(private val context: Context) {
+    companion object {
+        // Outlives the screens, so leaving the app right after drawing can't cancel a save.
+        private val saves = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+        @Volatile private var lastSave: Job? = null
+        /** Goes up after every save, so the list can refresh. */
+        val savedCount = MutableStateFlow(0)
+        private val automaticName = Regex("Note[_ ].*")
+    }
+
+    fun saveInBackground(fileName: String, strokes: List<Stroke>) {
+        lastSave = saves.launch { saveNote(fileName, strokes); savedCount.update { it + 1 } }
+    }
+
     private val notesDir: File
         get() {
             val dir = File(
@@ -45,6 +67,7 @@ class NotesRepository(private val context: Context) {
     }
 
     suspend fun loadNote(fileName: String): List<Stroke> = withContext(Dispatchers.IO) {
+        lastSave?.join()
         try {
             val jsonFile = File(notesDir, "$fileName.json")
             if (jsonFile.exists()) {
@@ -55,17 +78,29 @@ class NotesRepository(private val context: Context) {
             }
         } catch (e: Exception) {
             Log.e("NotesRepository", "Failed to load note", e)
+            // Keep the unreadable file: the next save would replace it.
+            runCatching {
+                File(notesDir, "$fileName.json").copyTo(File(notesDir, "$fileName.json.bak"), overwrite = false)
+            }
             emptyList()
         }
     }
 
-    suspend fun listNotes(): List<String> = withContext(Dispatchers.IO) {
+    /** Every note, last edited first. */
+    suspend fun listNotes(): List<NoteInfo> = withContext(Dispatchers.IO) {
+        lastSave?.join()
         val files = notesDir.listFiles { _, name -> name.endsWith(".json") }
-        files?.map { it.nameWithoutExtension } ?: emptyList()
+        files.orEmpty().sortedByDescending { it.lastModified() }.map {
+            val name = it.nameWithoutExtension
+            NoteInfo(name, name.takeUnless(automaticName::matches), it.lastModified())
+        }
     }
 
     private fun exportToPdf(fileName: String, strokes: List<Stroke>) {
-        if (strokes.isEmpty()) return
+        if (strokes.isEmpty()) {
+            File(notesDir, "$fileName.pdf").delete() // an emptied note has no pages
+            return
+        }
 
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE

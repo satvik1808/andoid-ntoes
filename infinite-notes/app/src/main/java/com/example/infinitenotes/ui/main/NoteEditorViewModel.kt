@@ -15,59 +15,74 @@ import kotlinx.coroutines.launch
 class NoteEditorViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = NotesRepository(application)
     private val settingsRepository = SettingsRepository(application)
-    private var currentNoteName: String = ""
+    private var currentNoteName = ""
+    private var changed = false
+    private val history = ArrayDeque<List<Stroke>>()
 
     private val _strokes = MutableStateFlow<List<Stroke>>(emptyList())
     val strokes: StateFlow<List<Stroke>> = _strokes.asStateFlow()
 
-    private val _currentPenColor = MutableStateFlow(Color.Black)
-    val currentPenColor: StateFlow<Color> = _currentPenColor.asStateFlow()
+    private val _penColor = MutableStateFlow(Color.Black)
+    val penColor: StateFlow<Color> = _penColor.asStateFlow()
 
-    private val _currentPenWidth = MutableStateFlow(5f)
-    val currentPenWidth: StateFlow<Float> = _currentPenWidth.asStateFlow()
+    private val _penWidth = MutableStateFlow(5f)
+    val penWidth: StateFlow<Float> = _penWidth.asStateFlow()
 
     val allowFingerDrawing: StateFlow<Boolean> = settingsRepository.allowFingerDrawing
 
-    fun initialize(fileName: String) {
-        if (currentNoteName == fileName) return
-        currentNoteName = fileName
-        loadNote()
+    val canUndo: Boolean get() = history.isNotEmpty()
+
+    fun open(name: String) {
+        if (currentNoteName == name) return
+        save()
+        currentNoteName = name
+        history.clear()
+        _strokes.value = emptyList()
+        viewModelScope.launch {
+            val loaded = repository.loadNote(name)
+            // Keep anything drawn while the note was loading.
+            if (currentNoteName == name) {
+                _strokes.value = loaded + _strokes.value
+                history.clear()
+            }
+        }
     }
 
     fun updateStrokes(newStrokes: List<Stroke>) {
+        history.addLast(_strokes.value)
+        if (history.size > 200) history.removeFirst()
         _strokes.value = newStrokes
+        changed = true
     }
 
-    fun setPenColor(color: Color) {
-        _currentPenColor.value = color
-    }
-
-    fun setPenWidth(width: Float) {
-        _currentPenWidth.value = width
-    }
-
+    /** Takes back the last change, clearing the page included. */
     fun undo() {
-        val current = _strokes.value
-        if (current.isNotEmpty()) {
-            _strokes.value = current.dropLast(1)
-        }
+        val previous = history.removeLastOrNull() ?: _strokes.value.dropLast(1)
+        if (previous == _strokes.value) return
+        _strokes.value = previous
+        changed = true
     }
 
     fun clear() {
-        _strokes.value = emptyList()
+        if (_strokes.value.isNotEmpty()) updateStrokes(emptyList())
     }
 
-    fun saveNote() {
-        if (currentNoteName.isEmpty()) return
-        viewModelScope.launch {
-            repository.saveNote(currentNoteName, _strokes.value)
-        }
+    fun setPenColor(color: Color) { _penColor.value = color }
+
+    fun setPenWidth(width: Float) { _penWidth.value = width }
+
+    fun setAllowFingerDrawing(allow: Boolean) = settingsRepository.setAllowFingerDrawing(allow)
+
+    /** Saves if something changed. Called when leaving the note or the app. */
+    fun save() {
+        if (currentNoteName.isEmpty() || !changed) return
+        changed = false
+        repository.saveInBackground(currentNoteName, _strokes.value)
     }
 
-    private fun loadNote() {
-        viewModelScope.launch {
-            val loadedStrokes = repository.loadNote(currentNoteName)
-            _strokes.value = loadedStrokes
-        }
+    /** Saves and forgets the note, so opening it again reads the file. */
+    fun close() {
+        save()
+        currentNoteName = ""
     }
 }

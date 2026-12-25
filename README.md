@@ -4,10 +4,10 @@ Handwritten notes on a canvas that never ends, for Android. Built with Kotlin an
 
 ## Features
 
-- **Endless canvas.** Pan and zoom with two fingers, from 10% to 1000%.
-- **Pressure-sensitive ink** with a stylus. Drawing with a finger can be turned off in Settings, so your hand doesn't leave marks.
+- **Endless canvas.** Pan and zoom with two fingers, from 10% to 1000%. The page fills the screen, with one small toolbar.
+- **Pressure-sensitive ink** with a stylus. Rest your hand while you write. With finger drawing turned off in the ⋮ menu, one finger moves the page.
 - **Every pen position is used,** including those Android groups together between frames, so quick handwriting stays smooth.
-- **Only what's on screen is drawn,** to keep large notes responsive.
+- **Saves by itself** when you leave a note or the app. Undo also brings back a cleared page.
 - **Your files stay yours.** Each note is saved to `Documents/InfiniteNotes` as JSON, with a PDF next to it.
 
 ## Build it
@@ -23,7 +23,6 @@ The app is built to `infinite-notes/app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Known limits
 
-- Notes save when you tap **Save**, not automatically.
 - Use Android 11 or later. The app installs on Android 7 and up, but older versions block the shared folder it saves to.
 
 ## Where things are
