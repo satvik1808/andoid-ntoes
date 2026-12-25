@@ -4,12 +4,15 @@ import android.content.Context
 import android.graphics.pdf.PdfDocument
 import android.os.Environment
 import android.util.Log
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import kotlin.math.max
 import kotlin.math.min
 
@@ -30,7 +33,10 @@ class NotesRepository(private val context: Context) {
         try {
             val jsonFile = File(notesDir, "$fileName.json")
             val jsonString = Json.encodeToString(strokes)
-            jsonFile.writeText(jsonString)
+            // Write beside it first, so a crash half way can't damage the note.
+            val tempFile = File(notesDir, "$fileName.json.tmp")
+            tempFile.writeText(jsonString)
+            if (!tempFile.renameTo(jsonFile)) throw IOException("Could not replace $jsonFile")
 
             exportToPdf(fileName, strokes)
         } catch (e: Exception) {
@@ -63,8 +69,8 @@ class NotesRepository(private val context: Context) {
 
         var minX = Float.MAX_VALUE
         var minY = Float.MAX_VALUE
-        var maxX = Float.MIN_VALUE
-        var maxY = Float.MIN_VALUE
+        var maxX = -Float.MAX_VALUE
+        var maxY = -Float.MAX_VALUE
 
         strokes.forEach { stroke ->
             stroke.points.forEach { point ->
@@ -100,7 +106,7 @@ class NotesRepository(private val context: Context) {
 
         strokes.forEach { stroke ->
             if (stroke.points.isEmpty()) return@forEach
-            paint.color = stroke.color.toInt()
+            paint.color = Color(stroke.color.toULong()).toArgb()
             
             if (stroke.points.size == 1) {
                 val p = stroke.points.first()
